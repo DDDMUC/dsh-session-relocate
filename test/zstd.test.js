@@ -48,7 +48,7 @@ test('未压缩日志：首行替换只动第一行', () => {
 });
 
 test('拼接帧：只重编第一帧，其余字节完全不动', () => {
-  const line1 = '{"type":"session","cwd":"E:\\\\A"}';
+  const line1 = '{"type":"session","cwd":"X:\\\\A"}';
   const header = Buffer.from(line1, 'utf8');
   const frame1 = zstdCompressSync(Buffer.concat([header, Buffer.from('\n{"e":1}\n', 'utf8')]), checksumOptions());
   const frame2 = zstdCompressSync(Buffer.from('{"e":2}\n{"e":3}\n', 'utf8'), checksumOptions());
@@ -58,7 +58,7 @@ test('拼接帧：只重编第一帧，其余字节完全不动', () => {
   assert.equal(scanZstdFrames(file).frames.length, 2);
   assert.equal(readFirstLine(file), line1);
 
-  const line2 = '{"type":"session","cwd":"E:\\\\B"}';
+  const line2 = '{"type":"session","cwd":"X:\\\\B"}';
   const patched = replaceFirstLine(file, line2);
   assert.equal(readFirstLine(patched), line2);
 
@@ -106,7 +106,7 @@ test('真实会话日志：首行是合法 header，改 cwd 后其余明文逐�
       assert.equal(typeof header.version, 'number');
       assert.equal(typeof header.cwd, 'string');
 
-      const targetCwd = 'E:\\MOVED\\目标';
+      const targetCwd = 'X:\\MOVED\\目标';
       const moved = { ...header, cwd: targetCwd };
       const patched = replaceFirstLine(original, JSON.stringify(moved));
 

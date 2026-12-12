@@ -133,8 +133,8 @@ test('chip：有官方 Menu 时点开就是官方那套工作区下拉（当前�
       ok: true,
       session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
       workspaces: [
-        { id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' },
-        { id: 'ws-b', title: 'DSH', path: 'E:\\E\\DSH' },
+        { id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' },
+        { id: 'ws-b', title: 'DSH', path: 'X:\\E\\DSH' },
       ],
     }),
   });
@@ -175,7 +175,7 @@ test('chip：选了当前工作区不发请求；没有官方 Menu 时不声称�
     '/describe': () => ({
       ok: true,
       session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
-      workspaces: [{ id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' }],
+      workspaces: [{ id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' }],
     }),
   });
   const chip = harness.render().children[0];
@@ -287,9 +287,9 @@ test('菜单：注册成 contextMenus 的 session 子菜单（和「在应用中
       ok: true,
       session: { id: SESSION_ID, canMove: true, reason: null, currentWorkspaceId: 'ws-a' },
       workspaces: [
-        { id: 'ws-a', title: '工作区 A', path: 'E:\\A', current: true },
-        { id: 'ws-b', title: '工作区 B', path: 'E:\\B' },
-        { id: 'ws-c', title: '工作区 C', path: 'E:\\C' },
+        { id: 'ws-a', title: '工作区 A', path: 'X:\\A', current: true },
+        { id: 'ws-b', title: '工作区 B', path: 'X:\\B' },
+        { id: 'ws-c', title: '工作区 C', path: 'X:\\C' },
       ],
     }),
   });
@@ -325,8 +325,8 @@ test('菜单：选目标工作区就发 /move，并弹提示', async () => {
       ok: true,
       session: { id: SESSION_ID, canMove: true, reason: null, currentWorkspaceId: 'ws-a' },
       workspaces: [
-        { id: 'ws-a', title: '工作区 A', path: 'E:\\A', current: true },
-        { id: 'ws-b', title: '工作区 B', path: 'E:\\B' },
+        { id: 'ws-a', title: '工作区 A', path: 'X:\\A', current: true },
+        { id: 'ws-b', title: '工作区 B', path: 'X:\\B' },
       ],
     }),
     '/move': (body) => ({ ok: true, applied: 'live', targetTitle: '工作区 B', sessionId: body.sessionId }),
@@ -367,14 +367,14 @@ test('菜单：「其它目录…」用 prompt 的路径调 move', async () => {
   });
   const toast = withToastDocument();
   globalThis.__DSH_DIRECTORY_PICKER__ = undefined;
-  globalThis.prompt = () => '  D:\\示例\\新目录  ';
+  globalThis.prompt = () => '  X:\\示例\\新目录  ';
   const parent = await harness.resolveParent();
   const choose = harness.childrenOf(parent).find((child) => child.id === 'choose-dir');
   assert.ok(choose !== undefined, '必须有一项「其它目录…」');
   assert.equal(typeof choose.label, 'string');
   choose.run();
   await flush();
-  assert.deepEqual(harness.calls[1].body, { sessionId: SESSION_ID, targetPath: 'D:\\示例\\新目录' });
+  assert.deepEqual(harness.calls[1].body, { sessionId: SESSION_ID, targetPath: 'X:\\示例\\新目录' });
   assert.match(toast.lastText(), /已移动.*新目录/);
 });
 
@@ -395,7 +395,7 @@ test('菜单：「未分组」走 /move-out（只摘归属，不发 /move）', a
     '/describe': () => ({
       ok: true,
       session: { id: SESSION_ID, canMove: true, reason: null, currentWorkspaceId: 'ws-a' },
-      workspaces: [{ id: 'ws-a', title: 'A', path: 'E:\\A', current: true }],
+      workspaces: [{ id: 'ws-a', title: 'A', path: 'X:\\A', current: true }],
     }),
     '/move-out': () => ({ ok: true, sessionId: SESSION_ID, detachedFrom: { id: 'ws-a', title: 'A' } }),
   });
@@ -414,7 +414,7 @@ test('菜单：「未分组」走 /move-out（只摘归属，不发 /move）', a
 });
 
 test('菜单：收尾待补时给出明确提示；桥接报错时显示失败原因', async () => {
-  const oneTarget = [{ id: 'ws-b', title: '工作区 B', path: 'E:\\B' }];
+  const oneTarget = [{ id: 'ws-b', title: '工作区 B', path: 'X:\\B' }];
   const pending = await mount({
     '/describe': () => ({ ok: true, workspaces: oneTarget, session: { id: SESSION_ID, canMove: true, reason: null } }),
     '/move': () => ({ ok: true, applied: 'pending', targetTitle: '工作区 B' }),
@@ -1328,10 +1328,10 @@ test('chip：「添加工作区…」走官方目录选择器（uiWorkspace.pick
       '/describe': () => ({
         ok: true,
         session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
-        workspaces: [{ id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' }],
+        workspaces: [{ id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' }],
       }),
       '/move': () => ({ ok: true, applied: 'live', targetTitle: '新建', targetWorkspaceId: 'ws-new' }),
-    }, { uiWorkspace: { pickDirectory: async () => 'E:\\E\\新建' } });
+    }, { uiWorkspace: { pickDirectory: async () => 'X:\\E\\新建' } });
 
     const chip = harness.render().children[0];
     chip.props.onClick();
@@ -1344,7 +1344,7 @@ test('chip：「添加工作区…」走官方目录选择器（uiWorkspace.pick
     assert.equal(prompts, 0, '有官方选择器时不该再弹手输框');
     const moveCalls = harness.calls.filter((call) => /\/move$/.test(call.url));
     assert.equal(moveCalls.length, 1);
-    assert.equal(moveCalls[0].body.targetPath, 'E:\\E\\新建', '选中目录直接作为 targetPath 发出去');
+    assert.equal(moveCalls[0].body.targetPath, 'X:\\E\\新建', '选中目录直接作为 targetPath 发出去');
     assert.equal(moveCalls[0].body.sessionId, SESSION_ID);
   } finally {
     if (savedPrompt === undefined) delete globalThis.prompt;
@@ -1359,13 +1359,13 @@ test('chip：没有目录选择器时，「添加工作区…」退回手输路�
       '/describe': () => ({
         ok: true,
         session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
-        workspaces: [{ id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' }],
+        workspaces: [{ id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' }],
       }),
       '/move': () => ({ ok: true, applied: 'live', targetTitle: '手输', targetWorkspaceId: 'ws-x' }),
     };
 
     // ① 用户手输一个路径
-    globalThis.prompt = () => '  E:\\E\\手输  ';
+    globalThis.prompt = () => '  X:\\E\\手输  ';
     const typed = await mountDock(FAKE_PRIMITIVES, routed, null);
     const chip = typed.render().children[0];
     chip.props.onClick();
@@ -1376,7 +1376,7 @@ test('chip：没有目录选择器时，「添加工作区…」退回手输路�
     await flush();
     const typedMoves = typed.calls.filter((call) => /\/move$/.test(call.url));
     assert.equal(typedMoves.length, 1);
-    assert.equal(typedMoves[0].body.targetPath, 'E:\\E\\手输', '首尾空白要去掉');
+    assert.equal(typedMoves[0].body.targetPath, 'X:\\E\\手输', '首尾空白要去掉');
 
     // ② 用户取消手输
     globalThis.prompt = () => null;
@@ -1980,8 +1980,8 @@ test('chip：默认工作区显示本地化名字，不露出存储标题', asyn
       ok: true,
       session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
       workspaces: [
-        { id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' },
-        { id: 'ws-b', title: 'default-workspace', path: 'E:\\E\\default-workspace' },
+        { id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' },
+        { id: 'ws-b', title: 'default-workspace', path: 'X:\\E\\default-workspace' },
       ],
     }),
   });
@@ -2005,8 +2005,8 @@ test('chip：非默认工作区保持自己的名字，不被误本地化', asyn
       ok: true,
       session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
       workspaces: [
-        { id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' },
-        { id: 'ws-x', title: 'default-workspace-2', path: 'E:\\E\\default-workspace-2' },
+        { id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' },
+        { id: 'ws-x', title: 'default-workspace-2', path: 'X:\\E\\default-workspace-2' },
       ],
     }),
   });
@@ -2026,8 +2026,8 @@ test('chip：没有 title 时退回 id，不显示 undefined', async () => {
       ok: true,
       session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
       workspaces: [
-        { id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' },
-        { id: 'ws-naked', path: 'E:\\E\\naked' },
+        { id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' },
+        { id: 'ws-naked', path: 'X:\\E\\naked' },
       ],
     }),
   });

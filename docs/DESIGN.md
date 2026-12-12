@@ -48,7 +48,7 @@ C:\                 -> --C---           （只剥前导，所以尾部留下分�
 
 ~~~json
 {"type":"session","version":4,"id":"session-...","createdAt":1791369275769,
- "cwd":"D:\\示例\\A","isSeeded":false,"delegationDepth":0,"agentPreset":"standard"}
+ "cwd":"X:\\示例\\A","isSeeded":false,"delegationDepth":0,"agentPreset":"standard"}
 ~~~
 
 `version` 必须等于文件名里的版本号；`cwd` 必须是绝对路径。

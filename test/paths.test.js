@@ -12,9 +12,9 @@ const WORKSPACE_JSON = join(DSH_HOME, 'storages', 'workspace.json');
 test('projectKey 复刻后端：分隔符折叠 + 非 ASCII 转义', () => {
   // 期望值按 src/paths.js 头部写死的规则手推（分隔符→'-'、非 ASCII→~+UTF-16 十六进制大写补 4 位），
   // 不是把函数跑一遍抄回来的；这里是合成路径，不含任何本机目录。
-  assert.equal(projectKey('D:\\示例\\A'), '--D-~793A~4F8B-A--');
-  assert.equal(projectKey('E:\\工作\\AI\\甲'), '--E-~5DE5~4F5C-AI-~7532--');
-  assert.equal(projectKey('E:\\默认'), '--E-~9ED8~8BA4--');
+  assert.equal(projectKey('C:\\示例\\A'), '--C-~793A~4F8B-A--');
+  assert.equal(projectKey('C:\\工作\\AI\\甲'), '--C-~5DE5~4F5C-AI-~7532--');
+  assert.equal(projectKey('C:\\默认'), '--C-~9ED8~8BA4--');
 });
 
 test('projectKey 折叠连续分隔符，只剥前导分隔符', () => {
@@ -27,7 +27,7 @@ test('projectKey 折叠连续分隔符，只剥前导分隔符', () => {
 });
 
 test('encodeSegment 对安全字符原样保留，其余转义', () => {
-  assert.equal(encodeSegment('session-107063e5-76ba-4f53-a8c0-187122bc8e5c'), 'session-107063e5-76ba-4f53-a8c0-187122bc8e5c');
+  assert.equal(encodeSegment('session-00000000-0000-4000-8000-000000000003'), 'session-00000000-0000-4000-8000-000000000003');
   assert.equal(encodeSegment('.'), '~002E');
   assert.equal(encodeSegment('..'), '~002E~002E');
   assert.equal(encodeSegment('a/b'), 'a~002Fb');
@@ -68,5 +68,5 @@ test('projectKey 与真实 ~/.dsh/sessions 目录逐一吻合', (t) => {
 
 test('sessionDir / projectDir 组合正确', () => {
   assert.equal(projectDir('R', undefined), join('R', '_no-cwd'));
-  assert.equal(sessionDir('R', 'D:\\示例\\A', 's1'), join('R', '--D-~793A~4F8B-A--', 's1'));
+  assert.equal(sessionDir('R', 'C:\\示例\\A', 's1'), join('R', '--C-~793A~4F8B-A--', 's1'));
 });
