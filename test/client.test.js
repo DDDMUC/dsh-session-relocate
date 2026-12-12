@@ -1966,3 +1966,76 @@ test('全选：框的形态和 dsh-delete-session 一致', async () => {
   assert.ok(baseRule !== null, '.dshsm-select-all 的基础规则存在');
   assert.equal(baseRule[0].includes('border-radius:50%'), false, '全选框不是圆点');
 })
+
+// --- 工作区显示名 -----------------------------------------------------------
+//
+// issue #2：默认工作区的存储标题是 default-workspace，由 Host 首次初始化写入，
+// 不随界面语言变化。官方界面另有一层显示名（workspaceDisplayTitle：title 等于
+// 自动标题时换成本地化文案），插件原先直接渲染 title，于是 chip 和「移动到」里
+// 露出 default-workspace，而侧栏显示「默认工作区」。
+
+test('chip：默认工作区显示本地化名字，不露出存储标题', async () => {
+  const harness = await mountDock(FAKE_PRIMITIVES, {
+    '/describe': () => ({
+      ok: true,
+      session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
+      workspaces: [
+        { id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' },
+        { id: 'ws-b', title: 'default-workspace', path: 'E:\\E\\default-workspace' },
+      ],
+    }),
+  });
+
+  const chip = harness.render().children[0];
+  chip.props.onClick();
+  await flush();
+  const menu = harness.render().children.find((node) => node !== null && node !== undefined && node.type === FAKE_PRIMITIVES.Menu);
+  assert.ok(menu !== undefined);
+
+  // mountDock 把 navigator.language 固定成 zh-CN。
+  assert.deepEqual(menu.props.items.map((item) => item.label), ['DSH web', '默认工作区'],
+    'the stored title must be replaced by the localized default name');
+  assert.ok(!menu.props.items.some((item) => item.label === 'default-workspace'),
+    'the raw storage title must never reach the menu');
+});
+
+test('chip：非默认工作区保持自己的名字，不被误本地化', async () => {
+  const harness = await mountDock(FAKE_PRIMITIVES, {
+    '/describe': () => ({
+      ok: true,
+      session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
+      workspaces: [
+        { id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' },
+        { id: 'ws-x', title: 'default-workspace-2', path: 'E:\\E\\default-workspace-2' },
+      ],
+    }),
+  });
+
+  const chip = harness.render().children[0];
+  chip.props.onClick();
+  await flush();
+  const menu = harness.render().children.find((node) => node !== null && node !== undefined && node.type === FAKE_PRIMITIVES.Menu);
+  assert.ok(menu !== undefined);
+  assert.deepEqual(menu.props.items.map((item) => item.label), ['DSH web', 'default-workspace-2'],
+    'only the exact auto title is localized');
+});
+
+test('chip：没有 title 时退回 id，不显示 undefined', async () => {
+  const harness = await mountDock(FAKE_PRIMITIVES, {
+    '/describe': () => ({
+      ok: true,
+      session: { id: SESSION_ID, currentWorkspaceId: 'ws-a' },
+      workspaces: [
+        { id: 'ws-a', title: 'DSH web', path: 'E:\\E\\DSH web' },
+        { id: 'ws-naked', path: 'E:\\E\\naked' },
+      ],
+    }),
+  });
+
+  const chip = harness.render().children[0];
+  chip.props.onClick();
+  await flush();
+  const menu = harness.render().children.find((node) => node !== null && node !== undefined && node.type === FAKE_PRIMITIVES.Menu);
+  assert.ok(menu !== undefined);
+  assert.deepEqual(menu.props.items.map((item) => item.label), ['DSH web', 'ws-naked']);
+});
