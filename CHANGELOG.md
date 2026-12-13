@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.8
+
+**修：chip 胶囊本身仍显示 `default-workspace`**（#2 的补充报告）。
+
+0.3.7 把菜单行、toast、picker 都收敛到了 `labelOf()`，但 chip 的那个标题走的是另一条路径
+（`titleFromDescribe()` → `setTitle()`），那里还是直接读 `spaces[i].title`，漏网了。
+
+- chip 胶囊现在和「移动到」下拉显示同一个本地化名字
+- 拖到「未分组」时的 toast 也一并收口（`detachedFrom` 同样可能带存储标题）
+
+**兼容性**：补记 `0.3.0-rc.1: compatible`。在 DSH 0.3.0-rc.1 上实测路由正常
+（`/status` 报 `releaseLive` / `moveLive` / `dragMove`，`/describe` 正确列出工作区）。
 ## 0.3.7
 
 **隐私：测试夹具不再借用真实盘符与真实格式的 UUID。**
@@ -67,4 +79,3 @@ labelOf(workspace)
 
 119 条测试全过，其中 3 条是这次的：默认工作区被本地化、`default-workspace-2` 不被误伤、
 没有 title 时退回 id。做过反向验证 —— 让 `labelOf` 直接返回存储标题，那条测试立刻失败。
-

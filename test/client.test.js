@@ -2039,3 +2039,37 @@ test('chip：没有 title 时退回 id，不显示 undefined', async () => {
   assert.ok(menu !== undefined);
   assert.deepEqual(menu.props.items.map((item) => item.label), ['DSH web', 'ws-naked']);
 });
+
+// 报告者 liaoyizhi 在 #2 补充：菜单行已经对了，但 chip 胶囊本身还是 default-workspace。
+// 根因是 titleFromDescribe() 走了另一条路径直接读 spaces[i].title，没经过 labelOf()。
+test('chip：胶囊本身也显示本地化名字，不只是下拉里的那一行', async () => {
+  const harness = await mountDock(FAKE_PRIMITIVES, {
+    '/describe': () => ({
+      ok: true,
+      session: { id: SESSION_ID, currentWorkspaceId: 'ws-b' },
+      workspaces: [
+        { id: 'ws-a', title: 'DSH web', path: 'X:\\E\\DSH web' },
+        { id: 'ws-b', title: 'default-workspace', path: 'X:\\E\\default-workspace' },
+      ],
+    }),
+  });
+
+  // react 替身没有 useEffect，所以点一下 chip 手动触发 loadDescribe。
+  const first = harness.render().children[0];
+  first.props.onClick();
+  await flush();
+  await flush();
+  const chip = harness.render().children[0];
+
+  const texts = [];
+  const walk = (node) => {
+    if (typeof node === 'string') { texts.push(node); return; }
+    if (node === null || node === undefined) return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (Array.isArray(node.children)) node.children.forEach(walk);
+  };
+  walk(chip);
+
+  assert.ok(texts.includes('默认工作区'), 'the chip itself must show the localized name, got: ' + JSON.stringify(texts));
+  assert.ok(!texts.includes('default-workspace'), 'the raw storage title must not reach the chip');
+});
