@@ -574,3 +574,100 @@ test('move-out：本来就不在任何工作区时返回 already-ungrouped，不
   assert.ok(!existsSync(fixture.dstDir));
   rmSync(fixture.base, { recursive: true, force: true });
 });
+
+
+test('move：就地接管后 workingDirectory 投影跟着走（workingDirectory.set + workspace-root/change）', async () => {
+  const fixture = makeFixture('plugin-move-live-wd', 'plugin');
+  const harness = makeCtx(fixture, { sessionsRoot: fixture.sessionsRoot, journalsDir: fixture.journalsDir, home: fixture.base });
+  harness.makeLive(SESSION_ID);
+  const seen = [];
+  const session = harness.live.get(SESSION_ID);
+  session.append = (type, data) => { seen.push(['append', type, data.cwd]); };
+  const agent = { session, inject() {} };
+  const wd = {
+    value: fixture.srcWs,
+    async set(who, dir) {
+      seen.push(['set', who === agent, dir]);
+      this.value = dir;
+      who.session.append('workspace-root/change', { cwd: dir });
+    },
+    get() { return this.value; },
+  };
+  const baseGet = harness.ctx.get;
+  harness.ctx.get = (name) => {
+    if (name === 'workingDirectory') return wd;
+    if (name === 'agents') return { get: (id) => (id === SESSION_ID ? agent : undefined) };
+    return baseGet(name);
+  };
+
+  const result = await call(routeFor(harness.routes, '/move'), 'POST', { sessionId: SESSION_ID, targetWorkspaceId: 'ws-dst' });
+  assert.equal(result.json.ok, true);
+  assert.equal(result.json.handedOff, true);
+  // DSH 自己的路径：先 set，set 里追加 dsh 的 workspace-root/change 事件
+  assert.deepEqual(seen, [
+    ['set', true, fixture.dstWs],
+    ['append', 'workspace-root/change', fixture.dstWs],
+  ]);
+  assert.equal(wd.value, fixture.dstWs, '投影值必须指向目标工作区');
+  assertSingleOccurrence(fixture);
+  rmSync(fixture.base, { recursive: true, force: true });
+});
+
+test('move：冷搬移遇到旧的 workspace-root/change 时，在日志末尾补一条指向目标的事件', async () => {
+  const fixture = makeFixture('plugin-move-cold-wd', 'plugin');
+  const harness = makeCtx(fixture, { sessionsRoot: fixture.sessionsRoot, journalsDir: fixture.journalsDir, home: fixture.base });
+  const appended = [];
+  let readEvents = [
+    { seq: 0, time: 1, type: 'user/message', data: {} },
+    { seq: 1, time: 2, type: 'workspace-root/change', data: { cwd: fixture.srcWs } },
+  ];
+  harness.ctx.sessionPersistence.open = async (id, access) => ({
+    header: JSON.parse(readFirstLine(readFileSync(join(fixture.dstDir, 'session.v4.jsonl.zstd')))),
+    async read() { return { events: readEvents }; },
+    async append(events) { appended.push(...events); },
+    async flush() {},
+    async close() {},
+  });
+  const baseGet = harness.ctx.get;
+  const wd = { set: async () => {}, get: () => fixture.srcWs };
+  harness.ctx.get = (name) => {
+    if (name === 'workingDirectory') return wd;
+    if (name === 'agents') return { get: () => undefined };
+    return baseGet(name);
+  };
+
+  const result = await call(routeFor(harness.routes, '/move'), 'POST', { sessionId: SESSION_ID, targetWorkspaceId: 'ws-dst' });
+  assert.equal(result.json.ok, true);
+  assert.equal(result.json.handedOff, false);
+  assert.equal(appended.length, 1, '重放会盖回旧目录，所以末尾必须补一条');
+  assert.equal(appended[0].type, 'workspace-root/change');
+  assert.deepEqual(appended[0].data, { cwd: fixture.dstWs });
+  assert.equal(appended[0].seq, 2, 'seq 必须紧接日志末尾');
+  assert.equal(typeof appended[0].time, 'number');
+  assertSingleOccurrence(fixture);
+  rmSync(fixture.base, { recursive: true, force: true });
+});
+
+test('move：冷搬移没有旧的 workspace-root/change 时不写多余事件', async () => {
+  const fixture = makeFixture('plugin-move-cold-wd-same', 'plugin');
+  const harness = makeCtx(fixture, { sessionsRoot: fixture.sessionsRoot, journalsDir: fixture.journalsDir, home: fixture.base });
+  const appended = [];
+  harness.ctx.sessionPersistence.open = async (id, access) => ({
+    header: JSON.parse(readFirstLine(readFileSync(join(fixture.dstDir, 'session.v4.jsonl.zstd')))),
+    async read() { return { events: [{ seq: 0, time: 1, type: 'user/message', data: {} }] }; },
+    async append(events) { appended.push(...events); },
+    async flush() {},
+    async close() {},
+  });
+  const baseGet = harness.ctx.get;
+  harness.ctx.get = (name) => {
+    if (name === 'workingDirectory') return { set: async () => {}, get: () => fixture.dstWs };
+    if (name === 'agents') return { get: () => undefined };
+    return baseGet(name);
+  };
+  const result = await call(routeFor(harness.routes, '/move'), 'POST', { sessionId: SESSION_ID, targetWorkspaceId: 'ws-dst' });
+  assert.equal(result.json.ok, true);
+  assert.equal(appended.length, 0, 'header.cwd 已经是目标，重放也到目标，不需要再补事件');
+  assertSingleOccurrence(fixture);
+  rmSync(fixture.base, { recursive: true, force: true });
+});

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.9
+
+**修：就地接管后 workingDirectory 投影还停在旧目录**（issue #3）。
+
+DSH 0.3.0 的 `workingDirectory` 投影在初始化时取 `header.cwd`，之后只认
+`workspace-root/change` 事件；`runtime-context` 的 `Current working directory` 和
+`dsh-agent-instructions` 读的都是 `ctx.workingDirectory.get(session)`，不是
+`Session.header.cwd`。插件以前只换了写句柄和内存 Session 的 header，所以搬完之后
+同一会话的后续新回合仍读到旧工作区，而且 live 会话会把旧投影继续写回缓存。
+
+- live 会话（就地接管）走 DSH 原生 `workingDirectory.set(agent, targetCwd)`：追加
+  `workspace-root/change` 事件，并把「工作目录变了」的 notice 排进下一回合；
+  拿不到服务时退回 `session.append('workspace-root/change', { cwd })`。
+- 冷会话：打开写句柄，按日志重放算出现有投影。只有它还不等于目标时，才在日志末尾
+  追加一条同形的 `workspace-root/change`（seq 紧接日志末尾），避免历史事件在重放时
+  把目录改回旧值。这就是 issue 里说的「旧的 workspace-root/change 事件」那一种情况。
+- 投影同步放在 `invalidateProjection` 之前：先把状态改对，再删缓存，免得 live 会话
+  的 checkpoint 把旧状态重新写回去。
+- 覆盖：单条 move / deferRegistry 的 commitMoves / 崩溃恢复 recoverOne 收尾时都会走。
+
+兼容性：`workingDirectory` 服务不存在（老 DSH）时直接跳过，行为同 0.3.8。
+（正在跑的那一轮手里的工具工作目录仍是旧的，这是启动时就定下的，不在本次修复范围。）
+
 ## 0.3.8
 
 **修：chip 胶囊本身仍显示 `default-workspace`**（#2 的补充报告）。

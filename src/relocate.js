@@ -642,6 +642,7 @@ async function finishAndReport(host, store, ctx) {
   if (registry.applied) {
     await store.removeJournal(ctx.opId).catch(() => {});
     await store.dropStaging(ctx.opId).catch(() => {});
+    if (typeof host.syncWorkingDirectory === 'function') await host.syncWorkingDirectory(ctx.sessionId, ctx.target.path);
     await host.invalidateProjection(ctx.sessionId);
     return {
       ok: true,
@@ -850,6 +851,9 @@ export async function commitMoves(host, store, sessionIds) {
     await store.dropStaging(journal.opId).catch(() => {});
   }
   for (const journal of settled) {
+    if (typeof host.syncWorkingDirectory === 'function') await host.syncWorkingDirectory(journal.sessionId, journal.toCwd);
+  }
+  for (const journal of settled) {
     await host.invalidateProjection(journal.sessionId);
   }
   return { ok: true, results };
@@ -897,6 +901,7 @@ async function recoverOne(host, store, journal) {
     if (!registry.applied) {
       return { opId, sessionId, status: 'pending-registry', message: registry.reason };
     }
+    if (typeof host.syncWorkingDirectory === 'function') await host.syncWorkingDirectory(sessionId, toCwd);
     await host.invalidateProjection(sessionId);
     await store.removeJournal(opId).catch(() => {});
     await store.dropStaging(opId).catch(() => {});

@@ -294,8 +294,7 @@ node --test
 - **嵌套工作区**（工作区套工作区）时，父分组里若渲染了子分组，父分组的会话行不再算投放目标
   —— 这是保守取舍：宁可少接管，也不猜错工作区。
 - **正在跑活的那一轮不会换工作目录**：那一轮手里的工具工作目录是启动时定下的；
-  文件、归属、以及会话的 header 都已经搬到新目录，但**这一轮**的工具仍用旧目录，**下次打开**才真正在新目录里跑。
-  （修复后内存里那条 live 会话的 header 也会跟着换 —— 参见下一条。）
+  文件、归属、会话的 header、以及 `workingDirectory` 投影都已经换成新目录，但**这一轮**的工具仍用旧目录，**下一回合**起（runtime-context / agent-instructions）才用新目录。
 - **原地接管会同时换两处 header**：写句柄的 `header`（决定后续写入落到哪）和内存里
   `Session.header`（`session-query` 会拿它跟磁盘 header 逐字段比对）。只换前者的话，
   `/api/session/list` 会因 `session source headers conflict` 整体报错、侧栏全空，直到重启 DSH

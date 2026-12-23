@@ -626,6 +626,73 @@ export function apply(ctx, config) {
         else await rebuild();
         return true;
       },
+      /**
+       * 让 DSH 的 workingDirectory 投影跟上新的 cwd。
+       *
+       * header.cwd 只决定投影的初始值；投影初始化之后只认 workspace-root/change
+       * 事件（@deepseek-ai/dsh-working-directory）。所以就地接管光换 header 不够：
+       * 已经在内存里的投影还停在旧目录，后续回合的 runtime-context 与
+       * agent-instructions 读的都是它。这里走 DSH 自己的路径补一笔：
+       *   - live 会话：workingDirectory.set(agent, cwd) —— 追加事件 + 把「工作目录变了」
+       *     的 notice 排进下一回合；
+       *   - 冷会话：打开写句柄，按日志重放算出现有投影；只有和 cwd 不一致时才在日志
+       *     末尾追加一条同形的 workspace-root/change。
+       * 旧 DSH 没有这个服务，直接返回，保持旧行为。
+       */
+      async syncWorkingDirectory(sessionId, targetCwd) {
+        const workingDirectory = ctx.get('workingDirectory');
+        if (workingDirectory === undefined || workingDirectory === null) return { synced: false, reason: 'no-working-directory-service' };
+        const agents = ctx.get('agents');
+        const liveAgent = agents !== undefined && agents !== null && typeof agents.get === 'function'
+          ? agents.get(sessionId) : undefined;
+        if (liveAgent !== undefined && liveAgent !== null) {
+          if (typeof workingDirectory.set === 'function') {
+            try {
+              await workingDirectory.set(liveAgent, targetCwd);
+              return { synced: true, via: 'workingDirectory.set' };
+            } catch (error) {
+              log('warn', 'workingDirectory.set 失败，尝试直接追加 workspace-root/change：' + String(error && error.message));
+            }
+          }
+          const liveSession = ctx.get('sessions')?.get?.(sessionId) ?? liveAgent.session;
+          if (liveSession !== undefined && liveSession !== null && typeof liveSession.append === 'function') {
+            liveSession.append('workspace-root/change', { cwd: targetCwd });
+            return { synced: true, via: 'session.append' };
+          }
+          return { synced: false, reason: 'no-way-to-append' };
+        }
+        const persistence = ctx.sessionPersistence;
+        if (persistence === undefined || persistence === null || typeof persistence.open !== 'function') return { synced: false, reason: 'no-persistence' };
+        let handle;
+        try {
+          handle = await persistence.open(sessionId, 'write');
+          if (handle === undefined || handle === null || typeof handle.read !== 'function' || typeof handle.append !== 'function') {
+            return { synced: false, reason: 'persistence handle cannot read/append' };
+          }
+          const payload = await handle.read(0, Number.MAX_SAFE_INTEGER);
+          const events = Array.isArray(payload) ? payload : (payload !== null && payload !== undefined && Array.isArray(payload.events) ? payload.events : []);
+          const header = handle.header !== undefined ? handle.header : null;
+          let current = header !== null && typeof header === 'object' && typeof header.cwd === 'string' ? header.cwd : undefined;
+          let lastSeq = -1;
+          for (const event of events) {
+            if (event === null || typeof event !== 'object') continue;
+            if (typeof event.seq === 'number' && event.seq > lastSeq) lastSeq = event.seq;
+            if (event.type === 'workspace-root/change' && event.data !== null && typeof event.data === 'object' && typeof event.data.cwd === 'string') current = event.data.cwd;
+          }
+          if (current === undefined) return { synced: false, reason: 'no-cwd' };
+          if (samePath(current, targetCwd)) return { synced: true, via: 'already-at-target' };
+          await handle.append([{ type: 'workspace-root/change', seq: lastSeq + 1, time: Date.now(), data: { cwd: targetCwd } }]);
+          if (typeof handle.flush === 'function') await handle.flush();
+          return { synced: true, via: 'log-append' };
+        } catch (error) {
+          log('warn', '冷会话的 workingDirectory 投影更新失败（不影响迁移本身）：' + String(error && error.message));
+          return { synced: false, reason: String(error && error.message) };
+        } finally {
+          if (handle !== undefined && handle !== null && typeof handle.close === 'function') {
+            await handle.close().catch(() => {});
+          }
+        }
+      },
       async invalidateProjection(sessionId) {
         const file = join(home, 'storages', 'session_projcache', 'sessions', sessionId + '.json');
         await rm(file, { force: true }).catch((error) => {
