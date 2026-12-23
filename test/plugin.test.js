@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { join } from 'node:path';
 import { encodeSegment, projectDir } from '../src/paths.js';
@@ -584,9 +584,15 @@ test('move：就地接管后 workingDirectory 投影跟着走（workingDirectory
   const session = harness.live.get(SESSION_ID);
   session.append = (type, data) => { seen.push(['append', type, data.cwd]); };
   const agent = { session, inject() {} };
+  // 投影缓存文件：同步调用时必须还在（顺序：先改投影，再失效缓存）。
+  const cacheFile = join(fixture.base, 'storages', 'session_projcache', 'sessions', SESSION_ID + '.json');
+  mkdirSync(join(fixture.base, 'storages', 'session_projcache', 'sessions'), { recursive: true });
+  writeFileSync(cacheFile, '{"stale":true}');
+  let cacheAtSet = null;
   const wd = {
     value: fixture.srcWs,
     async set(who, dir) {
+      cacheAtSet = existsSync(cacheFile);
       seen.push(['set', who === agent, dir]);
       this.value = dir;
       who.session.append('workspace-root/change', { cwd: dir });
@@ -609,6 +615,8 @@ test('move：就地接管后 workingDirectory 投影跟着走（workingDirectory
     ['append', 'workspace-root/change', fixture.dstWs],
   ]);
   assert.equal(wd.value, fixture.dstWs, '投影值必须指向目标工作区');
+  assert.equal(cacheAtSet, true, '必须先更新投影，再失效投影缓存');
+  assert.equal(existsSync(cacheFile), false, '失效之后缓存文件应当已被删掉');
   assertSingleOccurrence(fixture);
   rmSync(fixture.base, { recursive: true, force: true });
 });
