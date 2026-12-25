@@ -57,11 +57,14 @@ test('projectKey 与真实 ~/.dsh/sessions 目录逐一吻合', (t) => {
   const rows = Object.values(store.tables?.workspaces ?? {});
   assert.ok(rows.length > 0, '注册表里应当至少有一个工作区');
   for (const row of rows) {
-    const key = projectKey(row.path);
+    // DSH 0.4 的主目录是默认环境的第一个资源；旧版直接存 path。
+    const path = row.path ?? store.tables.environments?.[row.defaultEnvironmentId]?.resources?.[0]?.path;
+    assert.equal(typeof path, 'string', '每个工作区都必须能解析出主目录');
+    const key = projectKey(path);
     const dir = join(SESSIONS, key);
-    assert.ok(existsSync(dir), 'projectKey(' + row.path + ') = ' + key + ' 应当在 ~/.dsh/sessions 下存在');
+    assert.ok(existsSync(dir), 'projectKey(' + path + ') = ' + key + ' 应当在 ~/.dsh/sessions 下存在');
     for (const id of row.sessionIds ?? []) {
-      assert.ok(existsSync(sessionDir(SESSIONS, row.path, id)), '会话目录缺失: ' + id + ' @ ' + row.path);
+      assert.ok(existsSync(sessionDir(SESSIONS, path, id)), '会话目录缺失: ' + id + ' @ ' + path);
     }
   }
 });

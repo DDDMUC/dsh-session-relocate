@@ -621,6 +621,143 @@ test('move：就地接管后 workingDirectory 投影跟着走（workingDirectory
   rmSync(fixture.base, { recursive: true, force: true });
 });
 
+function directoryNotice(id, from, to) {
+  const text = `The working directory changed from ${JSON.stringify(from)} to ${JSON.stringify(to)}.`;
+  return { id, role: 'user', source: { kind: 'working-directory' }, content: [{ type: 'text', text }] };
+}
+
+/** 只读队列快照；和 DSH 一样，写入时换掉整个数组。 */
+function liveMoves(t, name) {
+  const fixture = makeFixture(name, 'plugin');
+  t.after(() => rmSync(fixture.base, { recursive: true, force: true }));
+  const { srcWs, dstWs, base, sessionsRoot, journalsDir } = fixture;
+  const harness = makeCtx(fixture, { sessionsRoot, journalsDir, home: base });
+  harness.makeLive(SESSION_ID);
+  const events = [];
+  const inbox = {
+    nextStep: Object.freeze([]),
+    splice(target, index, count, inserted) {
+      assert.equal(target, 'next-step');
+      const copy = this.nextStep.slice();
+      const removed = copy.splice(index, count, ...inserted);
+      this.nextStep = Object.freeze(copy);
+      return removed;
+    },
+    replace(id, message) {
+      const i = this.nextStep.findIndex(item => item.id === id);
+      if (i < 0) return false;
+      this.splice('next-step', i, 1, [message]);
+      return true;
+    },
+    remove(id) {
+      const i = this.nextStep.findIndex(item => item.id === id);
+      if (i < 0) return false;
+      this.splice('next-step', i, 1, []);
+      return true;
+    },
+  };
+  const session = harness.live.get(SESSION_ID);
+  session.append = (type, data) => events.push([type, data.cwd]);
+  const agent = { session, inbox, inject: msg => inbox.splice('next-step', inbox.nextStep.length, 0, [msg]) };
+  const wd = {
+    get: () => events.at(-1)?.[1] ?? srcWs,
+    async set(who, dir) {
+      const previous = this.get();
+      who.session.append('workspace-root/change', { cwd: dir });
+      who.inject(directoryNotice('wd-' + events.length, previous, dir));
+      return dir;
+    },
+  };
+  const baseGet = harness.ctx.get;
+  harness.ctx.get = name => {
+    if (name === 'workingDirectory') return wd;
+    if (name === 'agents') return { get: id => id === SESSION_ID ? agent : undefined };
+    return baseGet(name);
+  };
+  async function move(targetWorkspaceId) {
+    const target = targetWorkspaceId ? { targetWorkspaceId } : { targetPath: join(base, 'extra-ws') };
+    const result = await call(routeFor(harness.routes, '/move'), 'POST', { sessionId: SESSION_ID, ...target });
+    assert.equal(result.json.handedOff, true, JSON.stringify(result.json));
+  }
+  return { harness, agent, inbox, events, move, srcWs, dstWs, extraWs: join(base, 'extra-ws') };
+}
+
+test('live 通知：DSH 0.4 从默认环境取主目录，列表和往返搬移一致', async t => {
+  const { harness, move, inbox, srcWs, dstWs } = liveMoves(t, 'wd-environments');
+  const paths = new Map();
+  for (const workspace of harness.workspaces) {
+    workspace.defaultEnvironmentId = 'env-' + workspace.id;
+    paths.set(workspace.defaultEnvironmentId, workspace.path);
+    delete workspace.path;
+    const mutate = workspace.mutate;
+    workspace.mutate = function (fn) {
+      assert.equal(this, workspace);
+      return mutate(fn);
+    };
+  }
+  harness.ctx.workspaceRegistry.environments = { mainDirectory: id => paths.get(id) };
+  const result = await call(routeFor(harness.routes, '/describe'), 'POST', { sessionId: SESSION_ID });
+  assert.deepEqual(result.json.workspaces.map(ws => ws.path), [srcWs, dstWs]);
+  assert.equal(result.json.session.cwdMatchesWorkspaceId, 'ws-src');
+  await move('ws-dst');
+  assert.deepEqual(harness.workspaces.map(ws => ws.sessionIds), [[], [SESSION_ID]]);
+  await move('ws-src');
+  assert.deepEqual(harness.workspaces.map(ws => ws.sessionIds), [[SESSION_ID], []]);
+  assert.deepEqual(inbox.nextStep, []);
+});
+
+test('live 通知：A → B → A 不通知，两次目录事件都保留', async t => {
+  const { move, inbox, events, srcWs, dstWs } = liveMoves(t, 'wd-round-trip');
+  await move('ws-dst');
+  assert.deepEqual(inbox.nextStep, [directoryNotice('wd-1', srcWs, dstWs)]);
+  await move('ws-src');
+  assert.deepEqual(events, [['workspace-root/change', dstWs], ['workspace-root/change', srcWs]]);
+  assert.deepEqual(inbox.nextStep, []);
+});
+
+test('live 通知：A → B → C 只保留 A → C，不碰夹在中间的用户消息', async t => {
+  const { move, agent, inbox, srcWs, extraWs } = liveMoves(t, 'wd-multi');
+  await move('ws-dst');
+  const user = { ...inbox.nextStep[0], id: 'user', source: { kind: 'user' } };
+  agent.inject(user);
+  await move();
+  assert.deepEqual(inbox.nextStep, [user, directoryNotice('wd-2', srcWs, extraWs)]);
+});
+
+test('live 通知：已消费的 A → B 不参与下一次合并', async t => {
+  const { move, inbox, srcWs, dstWs } = liveMoves(t, 'wd-consumed');
+  await move('ws-dst');
+  inbox.splice('next-step', 0, 1, []);
+  await move('ws-src');
+  assert.deepEqual(inbox.nextStep, [directoryNotice('wd-2', dstWs, srcWs)]);
+});
+
+test('live 通知：只合并连续的待发链，保留恢复提醒、断链和带转义的路径', async t => {
+  const { move, agent, inbox, srcWs, dstWs } = liveMoves(t, 'wd-chain');
+  const start = 'C:\\A " to " B\\目录';
+  const recovery = { ...directoryNotice('recovery', 'X', 'Y'), content: [{ type: 'text', text: 'The working directory "X" is unavailable. The working directory is now "Y".' }] };
+  const earlier = directoryNotice('unrelated', 'Y', 'Z');
+  agent.inject(recovery);
+  agent.inject(earlier);
+  agent.inject(directoryNotice('prev-1', start, 'M'));
+  agent.inject(directoryNotice('prev-2', 'M', srcWs));
+  await move('ws-dst');
+  assert.deepEqual(inbox.nextStep, [recovery, earlier, directoryNotice('wd-1', start, dstWs)]);
+});
+
+test('live 通知：收件箱写入失败不能触发重复落盘或导致搬移失败', async t => {
+  const { move, inbox, events, srcWs, dstWs } = liveMoves(t, 'wd-inbox-error');
+  await move('ws-dst');
+  const splice = inbox.splice.bind(inbox);
+  inbox.splice = (target, index, count, inserted) => {
+    if (count) throw new Error('inbox unavailable');
+    return splice(target, index, count, inserted);
+  };
+  await move('ws-src');
+  assert.deepEqual(events, [['workspace-root/change', dstWs], ['workspace-root/change', srcWs]]);
+  assert.equal(inbox.nextStep.length, 2);
+});
+
 test('move：冷搬移遇到旧的 workspace-root/change 时，在日志末尾补一条指向目标的事件', async () => {
   const fixture = makeFixture('plugin-move-cold-wd', 'plugin');
   const harness = makeCtx(fixture, { sessionsRoot: fixture.sessionsRoot, journalsDir: fixture.journalsDir, home: fixture.base });

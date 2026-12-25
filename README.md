@@ -295,6 +295,8 @@ node --test
   —— 这是保守取舍：宁可少接管，也不猜错工作区。
 - **正在跑活的那一轮不会换工作目录**：那一轮手里的工具工作目录是启动时定下的；
   文件、归属、会话的 header、以及 `workingDirectory` 投影都已经换成新目录，但**这一轮**的工具仍用旧目录，**下一回合**起（runtime-context / agent-instructions）才用新目录。
+- **连续搬移只通知净变化**：同一活动会话在下一步读取通知前，从 A 搬到 B 再搬回 A 不通知，
+  从 A 经 B 搬到 C 仅通知 A → C。每次搬移仍会记录目录事件，已送达的通知不会撤回。
 - **原地接管会同时换两处 header**：写句柄的 `header`（决定后续写入落到哪）和内存里
   `Session.header`（`session-query` 会拿它跟磁盘 header 逐字段比对）。只换前者的话，
   `/api/session/list` 会因 `session source headers conflict` 整体报错、侧栏全空，直到重启 DSH
